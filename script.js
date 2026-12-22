@@ -1,27 +1,112 @@
-//searchinput
-//searchbtn
+const searchForm = document.getElementById("searchform");
+const searchInput = document.getElementById("searchinput");
+const searchBtn = document.getElementById("searchbtn");
+const wordHeading = document.getElementById("wordheading");
+const definitionEl = document.getElementById("definition");
+const loader = document.getElementById("loader");
 
-const dictionary = (word)=>{
-const options = {
-	method: 'GET',
-	headers: {
-		'X-RapidAPI-Key': '8f3c1543f6mshcbe7ce0cf96253cp15cab3jsn8cb130cbcfdf',
-		'X-RapidAPI-Host': 'dictionary-by-api-ninjas.p.rapidapi.com'
-	}
+const TRANSITION_MS = 180;
+
+const escapeHtml = (text = "") =>
+  String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+const formatDefinition = (rawDefinition = "") => {
+  const safeText = escapeHtml(rawDefinition).trim();
+  if (!safeText) return "No definition available for this word.";
+
+  // Insert line breaks before numbered senses (1., 2., ..., 9.) without leaving a leading <br>
+  return safeText.replace(/(^|\s+)([1-9]\.)\s*/g, (match, space, num, offset) =>
+    offset === 0 ? `${num} ` : `<br>${num} `
+  );
 };
 
-fetch('https://dictionary-by-api-ninjas.p.rapidapi.com/v1/dictionary?word='+word,options)
-.then( response => response.json())
-.then( (response ) => {	
+const setUpdatingState = (isUpdating) => {
+  wordHeading.classList.toggle("is-updating", isUpdating);
+  definitionEl.classList.toggle("is-updating", isUpdating);
+};
 
-    wordheading.innerHTML = response.word;
-    definition.innerHTML = response.definition.replace("1.","<br>1.").replace("2.","<br>2.").replace("3.","<br>3.").replace("4.","<br>4.").replace("5.","<br>5.");
-}) 
-.catch (err => console.error(err));
-}
+const setLoadingState = (isLoading) => {
+  loader.classList.toggle("d-none", !isLoading);
+  searchBtn.disabled = isLoading;
+  searchInput.disabled = isLoading;
+};
 
+const renderResult = (word, definitionHtml, isError = false) => {
+  setUpdatingState(true);
 
-searchbtn.addEventListener("click",(e)=>{
-    e.preventDefault();
-    dictionary(searchinput.value)
-})
+  window.setTimeout(() => {
+    wordHeading.textContent = word;
+    definitionEl.classList.toggle("definition-text", !isError);
+    definitionEl.classList.toggle("text-danger", isError);
+    definitionEl.classList.toggle("text-secondary", !isError);
+    definitionEl.innerHTML = definitionHtml;
+
+    setUpdatingState(false);
+  }, TRANSITION_MS);
+};
+
+const dictionary = async (rawWord) => {
+  const word = rawWord.trim();
+  if (!word) return;
+
+  const options = {
+    method: "GET",
+    headers: {
+      "X-RapidAPI-Key": "8f3c1543f6mshcbe7ce0cf96253cp15cab3jsn8cb130cbcfdf",
+      "X-RapidAPI-Host": "dictionary-by-api-ninjas.p.rapidapi.com",
+    },
+  };
+
+  setLoadingState(true);
+
+  try {
+    const response = await fetch(
+      `https://dictionary-by-api-ninjas.p.rapidapi.com/v1/dictionary?word=${encodeURIComponent(word)}`,
+      options
+    );
+
+    if (!response.ok) {
+      throw new Error(`Request failed with status ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    if (!data || !data.definition) {
+      renderResult(
+        word,
+        `No definition found for "<strong>${escapeHtml(word)}</strong>". Try another spelling.`,
+        true
+      );
+      return;
+    }
+
+    renderResult(data.word || word, formatDefinition(data.definition), false);
+  } catch (err) {
+    console.error(err);
+    renderResult(
+      word,
+      "Unable to fetch the definition right now. Please check your connection or API quota and try again.",
+      true
+    );
+  } finally {
+    setLoadingState(false);
+    searchInput.focus();
+  }
+};
+
+// Handle both button click and Enter-key form submission
+searchForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  dictionary(searchInput.value);
+});
+
+searchBtn.addEventListener("click", (e) => {
+  if (!searchForm.checkValidity()) return;
+  e.preventDefault();
+  dictionary(searchInput.value);
+});
